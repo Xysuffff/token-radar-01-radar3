@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-launch Radar — implied value of protocols without a token</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#board">Skip to the board</a>
+
+<header class="masthead">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>Pre-launch Radar</h1>
+      <p class="sub">Protocols that record no token, priced from their own TVL, growth and age, with what farming each one would cost.</p>
+    </div>
+  </div>
+  <dl class="provenance" id="provenance"></dl>
+</header>
+
+<section class="strip" id="strip" aria-label="Field summary"></section>
+
+<section class="panel" id="model-panel" aria-labelledby="model-title">
+  <button class="panel-toggle" id="model-toggle" aria-expanded="false" aria-controls="model-body">
+    <span id="model-title">The model, in full — press to open</span>
+    <span class="chev" aria-hidden="true">+</span>
+  </button>
+  <div id="model-body" hidden>
+    <p class="lede">
+      Every row is <code>implied = TVL × category multiple × growth × maturity × odds</code>. The category
+      multiple is the median market-cap-to-TVL of that category's <em>live-token</em> peers in this snapshot,
+      shrunk toward the market-wide median where a category has few peers. Growth is the seven-day TVL change,
+      damped and clamped. Maturity rises with the days a protocol has been tracked. Odds fall out of the
+      category's pre-token share, its chain spread and its age. No name is special-cased.
+    </p>
+    <div class="model-grid">
+      <div>
+        <h3>Constants</h3>
+        <table class="mini" id="constants"></table>
+      </div>
+      <div>
+        <h3>Category multiples, measured</h3>
+        <div class="scroll"><table class="mini" id="categories"></table></div>
+      </div>
+      <div>
+        <h3>Safety points</h3>
+        <table class="mini" id="points"></table>
+        <p class="note">The score starts at 100 and each signal subtracts. Below 42 reads <b>Fragile</b>.</p>
+      </div>
+    </div>
+    <p class="note" id="enrich-note"></p>
+  </div>
+</section>
+
+<section class="controls" aria-label="Filters">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-board" aria-selected="true" class="tab">Pre-token board</button>
+    <button role="tab" id="tab-live" aria-selected="false" class="tab">Live tokens beside it</button>
+  </div>
+  <label class="field">
+    <span>Search</span>
+    <input id="q" type="search" placeholder="name, slug, category or chain" autocomplete="off">
+  </label>
+  <label class="field">
+    <span>Category</span>
+    <select id="cat"><option value="">All</option></select>
+  </label>
+  <label class="field">
+    <span>Chain</span>
+    <select id="chain"><option value="">All</option></select>
+  </label>
+  <label class="field range">
+    <span>Safety floor</span>
+    <input id="safety" type="range" min="0" max="100" step="5" value="0">
+    <output id="safety-out">any</output>
+  </label>
+  <button class="ghost" id="reset">Reset</button>
+  <p class="count" id="count" role="status"></p>
+</section>
+
+<main id="board" tabindex="-1">
+  <table class="board" id="table">
+    <caption class="sr">Ranked pre-token protocols by implied value</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="num"><button data-sort="rank">#</button></th>
+        <th scope="col"><button data-sort="name">Protocol</button></th>
+        <th scope="col"><button data-sort="category">Category</button></th>
+        <th scope="col"><button data-sort="chains">Chains</button></th>
+        <th scope="col" class="num"><button data-sort="tvl_usd">TVL</button></th>
+        <th scope="col" class="num"><button data-sort="change_7d">7d</button></th>
+        <th scope="col" class="num"><button data-sort="age_days">Tracked</button></th>
+        <th scope="col" class="num"><button data-sort="safety_score">Safety</button></th>
+        <th scope="col" class="num"><button data-sort="launch_odds">Odds</button></th>
+        <th scope="col" class="num"><button data-sort="implied_value_usd" class="on">Implied value</button></th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="empty" id="empty" hidden>Nothing matches these filters.</p>
+</main>
+
+<aside class="drawer" id="drawer" hidden aria-labelledby="drawer-name">
+  <div class="drawer-head">
+    <div>
+      <p class="eyebrow" id="drawer-eyebrow"></p>
+      <h2 id="drawer-name"></h2>
+      <p class="drawer-chain" id="drawer-chain"></p>
+    </div>
+    <button class="ghost" id="drawer-close">Close</button>
+  </div>
+  <div id="drawer-body"></div>
+</aside>
+
+<footer class="foot">
+  <p>Built for make.fun's token launch radar bounty. An implied value is this dashboard's own claim, never make.fun's, and never a promise that a token is issued.</p>
+</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

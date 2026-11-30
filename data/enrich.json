@@ -1,0 +1,243 @@
+{
+ "fetched_at": "fetched-by-tools-enrich",
+ "source": "DexScreener /latest/dex/search",
+ "snapshot_as_of": "2026-11-14",
+ "liquidity": {
+  "binance-cex": {
+   "liquidity_usd": 721465028,
+   "pairs": 30
+  },
+  "okx": {
+   "liquidity_usd": 2854259010,
+   "pairs": 11
+  },
+  "lido": {
+   "liquidity_usd": 432669578,
+   "pairs": 30
+  },
+  "layerzero-v2": {
+   "liquidity_usd": 1889856634,
+   "pairs": 30
+  },
+  "aave-v3": {
+   "liquidity_usd": 3317523029,
+   "pairs": 30
+  },
+  "morpho-blue": {
+   "liquidity_usd": 2729693804,
+   "pairs": 30
+  },
+  "ssv-network": {
+   "liquidity_usd": 283699,
+   "pairs": 5
+  },
+  "hyperliquid-bridge": {
+   "liquidity_usd": 1960494828,
+   "pairs": 30
+  },
+  "gate": {
+   "liquidity_usd": 206828,
+   "pairs": 11
+  },
+  "eigencloud": {
+   "liquidity_usd": 246842,
+   "pairs": 9
+  },
+  "ethena-usde": {
+   "liquidity_usd": 272742476,
+   "pairs": 30
+  },
+  "sparklend": {
+   "liquidity_usd": 215288,
+   "pairs": 16
+  },
+  "mexc": {
+   "liquidity_usd": 374854,
+   "pairs": 13
+  },
+  "sky-lending": {
+   "liquidity_usd": 283997227,
+   "pairs": 30
+  },
+  "ether.fi-stake": {
+   "liquidity_usd": 770055574,
+   "pairs": 23
+  },
+  "justlend-v1": {
+   "liquidity_usd": 140698293,
+   "pairs": 9
+  },
+  "justlend-strx": {
+   "liquidity_usd": 140698293,
+   "pairs": 9
+  },
+  "arbitrum-bridge": {
+   "liquidity_usd": 206990303,
+   "pairs": 30
+  },
+  "spark-liquidity-layer": {
+   "liquidity_usd": 215288,
+   "pairs": 16
+  },
+  "babylon-protocol": {
+   "liquidity_usd": 73168,
+   "pairs": 27
+  },
+  "polygon-bridge": {
+   "liquidity_usd": 168734019,
+   "pairs": 17
+  },
+  "maple": {
+   "liquidity_usd": 160947897,
+   "pairs": 12
+  },
+  "justcryptos": {
+   "liquidity_usd": 140698293,
+   "pairs": 9
+  },
+  "falcon-finance": {
+   "liquidity_usd": 478188,
+   "pairs": 16
+  },
+  "hyperliquid-earn": {
+   "liquidity_usd": 1960494828,
+   "pairs": 30
+  },
+  "sanctum-validator-lsts": {
+   "liquidity_usd": 169478,
+   "pairs": 13
+  },
+  "uniswap-v3": {
+   "liquidity_usd": 107969740,
+   "pairs": 30
+  },
+  "pancakeswap-amm": {
+   "liquidity_usd": 2549840244,
+   "pairs": 30
+  },
+  "spark-savings": {
+   "liquidity_usd": 215288,
+   "pairs": 16
+  },
+  "bitkub": {
+   "liquidity_usd": 25194,
+   "pairs": 1
+  },
+  "kamino-lend": {
+   "liquidity_usd": 1420014,
+   "pairs": 30
+  },
+  "obol": {
+   "liquidity_usd": 53758,
+   "pairs": 14
+  },
+  "compound-v3": {
+   "liquidity_usd": 1903359,
+   "pairs": 30
+  },
+  "uniswap-v4": {
+   "liquidity_usd": 107969740,
+   "pairs": 30
+  },
+  "grove-finance": {
+   "liquidity_usd": 80716,
+   "pairs": 7
+  },
+  "concrete": {
+   "liquidity_usd": 70582,
+   "pairs": 23
+  },
+  "curve-dex": {
+   "liquidity_usd": 389247216,
+   "pairs": 30
+  },
+  "venus-core-pool": {
+   "liquidity_usd": 167857,
+   "pairs": 23
+  },
+  "pendle-v2": {
+   "liquidity_usd": 2119755918,
+   "pairs": 30
+  },
+  "rocket-pool": {
+   "liquidity_usd": 228527,
+   "pairs": 11
+  },
+  "jupiter-lend": {
+   "liquidity_usd": 40462995,
+   "pairs": 30
+  },
+  "raydium-amm": {
+   "liquidity_usd": 2069709604,
+   "pairs": 30
+  },
+  "lista-lending": {
+   "liquidity_usd": 119414,
+   "pairs": 21
+  },
+  "jito-liquid-staking": {
+   "liquidity_usd": 668204,
+   "pairs": 30
+  },
+  "aave-v4": {
+   "liquidity_usd": 3317523029,
+   "pairs": 30
+  },
+  "stakewise-v3": {
+   "liquidity_usd": 71983,
+   "pairs": 1
+  },
+  "uniswap-v2": {
+   "liquidity_usd": 107969740,
+   "pairs": 30
+  },
+  "swissborg": {
+   "liquidity_usd": 394316,
+   "pairs": 14
+  },
+  "kinetiq-khype": {
+   "liquidity_usd": 1425131,
+   "pairs": 30
+  },
+  "kelp": {
+   "liquidity_usd": 11339,
+   "pairs": 3
+  },
+  "pancakeswap-amm-v3": {
+   "liquidity_usd": 2549840244,
+   "pairs": 30
+  },
+  "tornado-cash": {
+   "liquidity_usd": 208862,
+   "pairs": 13
+  },
+  "lista-liquid-staking": {
+   "liquidity_usd": 119414,
+   "pairs": 21
+  },
+  "fluid-lending": {
+   "liquidity_usd": 3337992,
+   "pairs": 17
+  },
+  "jupiter-perpetual-exchange": {
+   "liquidity_usd": 40462995,
+   "pairs": 30
+  },
+  "lighter-bridge": {
+   "liquidity_usd": 80123067,
+   "pairs": 29
+  },
+  "re": {
+   "liquidity_usd": 74823,
+   "pairs": 16
+  },
+  "backpack": {
+   "liquidity_usd": 1249791649,
+   "pairs": 30
+  },
+  "optimism-bridge": {
+   "liquidity_usd": 2429263751,
+   "pairs": 30
+  }
+ }
+}
