@@ -83,14 +83,16 @@
     cats.appendChild(tr);
   });
   var POINTS = [
-    ['Single chain', 10], ['Age unrecorded', 8], ['Very new (<120d)', 20], ['Young (<1y)', 11],
-    ['Sharp 7d outflow (≤-25%)', 16], ['Outflow (≤-10%)', 8], ['Derivative category', 11],
-    ['Thin TVL (<$10M)', 9], ['Small TVL (<$25M)', 5], ['Thin peer depth', 7]
+    ['2 / 3 / 4+ chains', '+6 / +10 / +14'], ['Tracked ≥180d / ≥1y / ≥2y', '+5 / +9 / +14'],
+    ['TVL ≥$25M / ≥$100M / ≥$1B', '+4 / +8 / +12'], ['7-day change not falling', '+5'],
+    ['Single chain', '−10'], ['Age unrecorded', '−6'], ['Very new (<120d)', '−20'], ['Young (<1y)', '−11'],
+    ['Sharp 7d outflow (≤−25%)', '−16'], ['Outflow (≤−10%)', '−8'], ['Derivative category', '−11'],
+    ['Thin TVL (<$10M)', '−6'], ['Small TVL (<$25M)', '−3'], ['Thin peer depth', '−7']
   ];
   POINTS.forEach(function (p) {
     var tr = el('tr');
     tr.appendChild(el('th', null, p[0]));
-    tr.appendChild(el('td', null, '−' + p[1]));
+    tr.appendChild(el('td', null, p[1]));
     $('points').appendChild(tr);
   });
   $('enrich-note').textContent = RADAR.enrich

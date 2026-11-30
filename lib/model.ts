@@ -284,7 +284,7 @@ export function safetyFor(p: SnapshotProtocol, age: number | null, stats: Catego
     signals.push({ key: 'one-chain', label: 'Single chain', points: 10, evidence: `TVL sits on ${p.chains[0] ?? 'one chain'} alone` });
   }
   if (age === null) {
-    signals.push({ key: 'age-unknown', label: 'Age unrecorded', points: 8, evidence: 'DefiLlama records no first day for it' });
+    signals.push({ key: 'age-unknown', label: 'Age unrecorded', points: 6, evidence: 'DefiLlama records no first day for it' });
   } else if (age < 120) {
     signals.push({ key: 'age-tiny', label: 'Very new', points: 20, evidence: `Tracked for ${age} days only` });
   } else if (age < 365) {
@@ -300,9 +300,9 @@ export function safetyFor(p: SnapshotProtocol, age: number | null, stats: Catego
     signals.push({ key: 'derivative', label: 'Derivative category', points: 11, evidence: `${p.category} TVL is often another token's` });
   }
   if (p.tvl_usd < 10_000_000) {
-    signals.push({ key: 'thin-tvl', label: 'Thin TVL', points: 9, evidence: `TVL $${Math.round(p.tvl_usd).toLocaleString('en-US')}` });
+    signals.push({ key: 'thin-tvl', label: 'Thin TVL', points: 6, evidence: `TVL $${Math.round(p.tvl_usd).toLocaleString('en-US')}` });
   } else if (p.tvl_usd < 25_000_000) {
-    signals.push({ key: 'small-tvl', label: 'Small TVL', points: 5, evidence: `TVL $${Math.round(p.tvl_usd).toLocaleString('en-US')}` });
+    signals.push({ key: 'small-tvl', label: 'Small TVL', points: 3, evidence: `TVL $${Math.round(p.tvl_usd).toLocaleString('en-US')}` });
   }
   if (stats.median_liquidity_usd !== null && stats.median_liquidity_usd < 250_000) {
     signals.push({ key: 'thin-peers', label: 'Thin peer depth', points: 7, evidence: `Peer median DEX liquidity $${Math.round(stats.median_liquidity_usd).toLocaleString('en-US')}` });
@@ -310,10 +310,20 @@ export function safetyFor(p: SnapshotProtocol, age: number | null, stats: Catego
   return signals;
 }
 
-/** A safety score and its label from the signals. */
-export function safetyScore(signals: SafetySignal[]): { score: number; label: string } {
-  const score = Math.max(MODEL.safety_floor, 100 - signals.reduce((sum, s) => sum + s.points, 0));
-  const label = score >= 78 ? 'Hardened' : score >= 60 ? 'Mid' : score >= 42 ? 'Thin' : 'Fragile';
+/** Credits a record earns: spread, age, size and a growing TVL all lower the risk of a farm. */
+function safetyCredit(p: SnapshotProtocol, age: number | null): number {
+  const spread = p.chains.length >= 4 ? 14 : p.chains.length === 3 ? 10 : p.chains.length === 2 ? 6 : 0;
+  const ageCredit = age === null ? 0 : age >= 730 ? 14 : age >= 365 ? 9 : age >= 180 ? 5 : 0;
+  const size = p.tvl_usd >= 1_000_000_000 ? 12 : p.tvl_usd >= 100_000_000 ? 8 : p.tvl_usd >= 25_000_000 ? 4 : 0;
+  const trend = p.change_7d !== null && p.change_7d >= 0 ? 5 : 0;
+  return Math.min(45, spread + ageCredit + size + trend);
+}
+
+/** A safety score and its label: a mid base plus the credits, less the signals. */
+export function safetyScore(p: SnapshotProtocol, age: number | null, signals: SafetySignal[]): { score: number; label: string } {
+  const raw = 50 + safetyCredit(p, age) - signals.reduce((sum, s) => sum + s.points, 0);
+  const score = Math.round(clamp(raw, MODEL.safety_floor, 100));
+  const label = score >= 75 ? 'Hardened' : score >= 58 ? 'Mid' : score >= 40 ? 'Thin' : 'Fragile';
   return { score, label };
 }
 
@@ -354,7 +364,7 @@ export function valueProtocol(p: SnapshotProtocol, asOf: string, stats: Category
   const base = p.tvl_usd * multiple;
   const implied = Math.max(1, Math.round(base * growthMult * maturityMult * oddsMult));
   const signals = safetyFor(p, age, stats);
-  const safety = safetyScore(signals);
+  const safety = safetyScore(p, age, signals);
   const formula = `$${Math.round(p.tvl_usd).toLocaleString('en-US')} TVL x ${multiple.toFixed(2)} (${p.category ?? 'uncategorised'} peers, n=${stats.peers}) x ${growthMult.toFixed(3)} growth x ${maturityMult.toFixed(3)} maturity x ${oddsMult.toFixed(3)} odds = $${implied.toLocaleString('en-US')}`;
   return { implied, growthPct, growthMult, maturityMult, oddsMult, odds, multiple, age, signals, safety, formula };
 }
