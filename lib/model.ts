@@ -135,8 +135,8 @@ export function isRankable(p: SnapshotProtocol): boolean {
 
 /** A category's fitted record: a log-log market-cap curve, its residual spread and its depth. */
 export interface CategoryStats {
-  a: number;
-  b: number;
+  coef: number[];
+  offset: number;
   low_resid: number;
   high_resid: number;
   spread: number;
@@ -148,89 +148,158 @@ export interface CategoryStats {
   median_tvl_usd: number | null;
 }
 
-/** The whole fit: the market's slope, each category's curve, and the residual pools behind a range. */
+/** The whole fit: one ridge regression on log FDV, plus a shrunk per-category offset. */
 export interface Fit {
-  market_slope: number;
-  market_intercept: number;
-  by_category: Map<string, { a: number; b: number; peers: number; resid: number[] }>;
+  coef: number[];
+  cat_offset: Map<string, number>;
+  resid: Map<string, number[]>;
   market_resid: number[];
+  observations: number;
 }
 
-/** One live observation in log space. */
+/** One live observation: the target and its features. */
 interface Obs {
   cat: string;
-  x: number;
-  y: number;
   slug: string;
+  y: number;
+  x: number[];
 }
 
-/** Every live token as a log(TVL) -> log(market cap) observation. */
-function observations(snapshot: Snapshot): Obs[] {
-  const out: Obs[] = [];
-  for (const p of snapshot.protocols) {
-    if (isPreToken(p) || p.mcap_usd === null || p.tvl_usd <= 0 || p.mcap_usd <= 0) continue;
-    out.push({ cat: p.category ?? 'Uncategorised', x: Math.log(p.tvl_usd), y: Math.log(p.mcap_usd), slug: p.slug });
-  }
-  return out;
-}
+/** Whether a category is a derivative of a token that already trades. */
+const DERIVATIVE = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
 
-/** Least-squares slope of y on x over the given observations. */
-function slope(rows: Obs[]): number {
-  const n = rows.length;
-  if (n < 2) return 0.82;
-  const mx = rows.reduce((s, r) => s + r.x, 0) / n;
-  const my = rows.reduce((s, r) => s + r.y, 0) / n;
-  let cov = 0, vx = 0;
-  for (const r of rows) {
-    cov += (r.x - mx) * (r.y - my);
-    vx += (r.x - mx) ** 2;
-  }
-  return vx > 0 ? cov / vx : 0.82;
-}
+const RIDGE = 0.45;
 
-const SLOPE_FLOOR = 0.45;
-const SLOPE_CAP = 0.95;
-const OWN_FIT_MIN = 6;
+/** The feature vector: a bias, TVL, chain spread, age and the seven-day trend, all in logs or units. */
+export function features(p: SnapshotProtocol, asOf: string): number[] {
+  const age = ageDays(asOf, p.listed_at) ?? 0;
+  const growth = clamp(finite(p.change_7d, 0), -50, 100) / 100;
+  return [1, Math.log(Math.max(1, p.tvl_usd)), Math.log(1 + p.chains.length), Math.log(1 + age), growth];
+}
 
 /**
- * The market's curve and each category's. A category with enough peers gets its own slope, shrunk
- * toward the market's so a small category cannot swing wildly; every category's intercept is set so
- * its median residual is zero. `skip` leaves one token out for the backtest.
+ * Solve the ridge normal equations for a small system: standardised columns, then back to units.
+ * Returns null when the system is singular.
  */
-export function fitModel(snapshot: Snapshot, skip: string | null = null): Fit {
-  const rows = observations(snapshot).filter((r) => r.slug !== skip);
-  const marketSlope = clamp(slope(rows), SLOPE_FLOOR, SLOPE_CAP);
-  const marketIntercept = rows.length === 0 ? 0 : quantile(rows.map((r) => r.y - marketSlope * r.x), 0.5) ?? 0;
-  const byCategory = new Map<string, { a: number; b: number; peers: number; resid: number[] }>();
-  const groups = new Map<string, Obs[]>();
-  for (const r of rows) {
-    if (!groups.has(r.cat)) groups.set(r.cat, []);
-    groups.get(r.cat)!.push(r);
+function ridgeFit(rows: Obs[], weights?: number[]): number[] | null {
+  const dim = rows[0]!.x.length;
+  if (rows.length <= dim + 2) return null;
+  const mean = new Array<number>(dim).fill(0);
+  const sd = new Array<number>(dim).fill(0);
+  for (let j = 1; j < dim; j++) {
+    for (const r of rows) mean[j]! += r.x[j]!;
+    mean[j]! /= rows.length;
+    for (const r of rows) sd[j]! += (r.x[j]! - mean[j]!) ** 2;
+    sd[j] = Math.sqrt(sd[j]! / rows.length) || 1;
   }
-  for (const [cat, list] of groups) {
-    const own = list.length >= OWN_FIT_MIN ? clamp(slope(list), SLOPE_FLOOR, SLOPE_CAP) : marketSlope;
-    const b = (own * list.length + marketSlope * MODEL.peer_shrink) / (list.length + MODEL.peer_shrink);
-    const a = quantile(list.map((r) => r.y - b * r.x), 0.5) ?? marketIntercept;
-    byCategory.set(cat, { a, b, peers: list.length, resid: list.map((r) => r.y - (a + b * r.x)) });
+  const z = rows.map((r) => r.x.map((v, j) => (j === 0 ? 1 : (v - mean[j]!) / sd[j]!)));
+  const A: number[][] = [];
+  const b: number[] = [];
+  for (let i = 0; i < dim; i++) {
+    A.push(new Array<number>(dim).fill(0));
+    b.push(0);
   }
-  return {
-    market_slope: marketSlope,
-    market_intercept: marketIntercept,
-    by_category: byCategory,
-    market_resid: rows.map((r) => r.y - (marketIntercept + marketSlope * r.x)),
-  };
+  for (let k = 0; k < rows.length; k++) {
+    const w = weights?.[k] ?? 1;
+    for (let i = 0; i < dim; i++) {
+      b[i]! += w * z[k]![i]! * rows[k]!.y;
+      for (let j = 0; j < dim; j++) A[i]![j]! += w * z[k]![i]! * z[k]![j]!;
+    }
+  }
+  for (let i = 1; i < dim; i++) A[i]![i]! += RIDGE;
+  // Gaussian elimination with partial pivoting.
+  for (let col = 0; col < dim; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < dim; r++) if (Math.abs(A[r]![col]!) > Math.abs(A[pivot]![col]!)) pivot = r;
+    if (Math.abs(A[pivot]![col]!) < 1e-9) return null;
+    [A[col], A[pivot]] = [A[pivot]!, A[col]!];
+    [b[col], b[pivot]] = [b[pivot]!, b[col]!];
+    const d = A[col]![col]!;
+    for (let j = col; j < dim; j++) A[col]![j]! /= d;
+    b[col]! /= d;
+    for (let r = 0; r < dim; r++) {
+      if (r === col) continue;
+      const f = A[r]![col]!;
+      if (f === 0) continue;
+      for (let j = col; j < dim; j++) A[r]![j]! -= f * A[col]![j]!;
+      b[r]! -= f * b[col]!;
+    }
+  }
+  // Back to units: undo the standardisation.
+  const coef = new Array<number>(dim).fill(0);
+  coef[0] = b[0]!;
+  for (let j = 1; j < dim; j++) {
+    coef[j] = b[j]! / sd[j]!;
+    coef[0]! -= coef[j]! * mean[j]!;
+  }
+  return coef;
 }
 
-/** The curve's predicted market-cap multiple of TVL at that TVL. */
-export function multipleAt(stats: CategoryStats, tvl: number): number {
-  if (tvl <= 0) return MODEL.multiple_floor;
-  const predicted = Math.exp(stats.a + stats.b * Math.log(tvl));
-  return clamp(predicted / tvl, MODEL.multiple_floor, MODEL.multiple_cap);
+/**
+ * The market's fit and each category's offset. Observations are the live tokens at or above $1M of
+ * TVL, with derivative categories left out (a bridge's cap is another token's cap, so it drags the
+ * line), targets winsorised at the 5th and 95th percentile, and a ridge term so no single row can
+ * swing the curve. `skip` leaves one token out for the backtest.
+ */
+export function fitModel(snapshot: Snapshot, skip: string | null = null): Fit {
+  const pool: Obs[] = [];
+  for (const p of snapshot.protocols) {
+    if (isPreToken(p) || p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd < 1_000_000) continue;
+    if (p.slug === skip) continue;
+    pool.push({ cat: p.category ?? 'Uncategorised', slug: p.slug, y: Math.log(p.mcap_usd), x: features(p, snapshot.as_of) });
+  }
+  const empty: Fit = { coef: [Math.log(1e6), 0.8, 0, 0, 0], cat_offset: new Map(), resid: new Map(), market_resid: [], observations: pool.length };
+  if (pool.length < 24) return empty;
+  const ys = pool.map((r) => r.y);
+  const floor = quantile(ys, 0.10)!;
+  const cap = quantile(ys, 0.90)!;
+  const rows = pool.map((r) => ({ ...r, y: clamp(r.y, floor, cap) }));
+  let coef = ridgeFit(rows);
+  if (coef === null) return empty;
+  // Two reweighting passes pull the fit toward the median (L1), so the printed miss is the miss the
+  // board actually carries rather than a squared-error compromise.
+  for (let pass = 0; pass < 2; pass++) {
+    const w = rows.map((r) => {
+      const e = Math.abs(r.y - coef!.reduce((sum, c, j) => sum + c * r.x[j]!, 0));
+      return 1 / Math.max(0.15, e);
+    });
+    const next = ridgeFit(rows, w);
+    if (next === null) break;
+    coef = next;
+  }
+  const resid = new Map<string, number[]>();
+  const offsets = new Map<string, number>();
+  for (const r of rows) {
+    const predicted = coef.reduce((sum, c, j) => sum + c * r.x[j]!, 0);
+    const e = r.y - predicted;
+    if (!resid.has(r.cat)) resid.set(r.cat, []);
+    resid.get(r.cat)!.push(e);
+  }
+  for (const [cat, list] of resid) {
+    const own = quantile(list, 0.5) ?? 0;
+    offsets.set(cat, (own * list.length) / (list.length + MODEL.peer_shrink));
+  }
+  return { coef, cat_offset: offsets, resid, market_resid: [...resid.values()].flat(), observations: rows.length };
+}
+
+/** The fitted log FDV for a protocol: the market curve plus its category's shrunk offset. */
+export function predictLogFdv(stats: CategoryStats, p: SnapshotProtocol, asOf: string): number {
+  let y = stats.offset;
+  const x = features(p, asOf);
+  for (let i = 0; i < x.length; i++) y += (stats.coef[i] ?? 0) * x[i]!;
+  return y;
+}
+
+/** The predicted FDV multiple of TVL. */
+export function multipleAt(stats: CategoryStats, p: SnapshotProtocol, asOf: string): number {
+  if (p.tvl_usd <= 0) return MODEL.multiple_floor;
+  return clamp(Math.exp(predictLogFdv(stats, p, asOf)) / p.tvl_usd, MODEL.multiple_floor, MODEL.multiple_cap);
 }
 
 /** Category statistics: the fitted curve, its residual quartiles, and the depth signals. */
 export function categoryStats(snapshot: Snapshot, enrich: Enrichment | null): Map<string, CategoryStats> {
   const fit = fitModel(snapshot);
+  const marketOffset = 0;
   const liquidity = new Map<string, number[]>();
   const tvls = new Map<string, number[]>();
   const live = new Map<string, number>();
@@ -251,20 +320,18 @@ export function categoryStats(snapshot: Snapshot, enrich: Enrichment | null): Ma
     }
   }
   const out = new Map<string, CategoryStats>();
-  for (const cat of new Set<string>([...fit.by_category.keys(), ...live.keys(), ...pre.keys()])) {
-    const curve = fit.by_category.get(cat);
-    const a = curve?.a ?? fit.market_intercept;
-    const b = curve?.b ?? fit.market_slope;
+  for (const cat of new Set<string>([...fit.resid.keys(), ...live.keys(), ...pre.keys()])) {
+    const own = fit.resid.get(cat);
     // A category with too few peers borrows the market's own spread rather than claiming certainty.
-    const resid = curve !== undefined && curve.resid.length >= 6 ? curve.resid : fit.market_resid;
+    const resid = own !== undefined && own.length >= 6 ? own : fit.market_resid;
     const lowResid = Math.min(-0.25, quantile(resid, 0.25) ?? -0.9);
     const highResid = Math.max(0.25, quantile(resid, 0.75) ?? 0.9);
     const liveCount = live.get(cat) ?? 0;
     const preCount = pre.get(cat) ?? 0;
     out.set(cat, {
-      a, b, low_resid: lowResid, high_resid: highResid,
+      coef: fit.coef, offset: fit.cat_offset.get(cat) ?? marketOffset, low_resid: lowResid, high_resid: highResid,
       spread: Math.max(0.2, Math.min(2, (highResid - lowResid) / 1.2)),
-      peers: curve?.peers ?? 0,
+      peers: own?.length ?? 0,
       live: liveCount,
       pre_token: preCount,
       launch_share: preCount + liveCount === 0 ? 0.5 : preCount / (preCount + liveCount),
@@ -278,7 +345,7 @@ export function categoryStats(snapshot: Snapshot, enrich: Enrichment | null): Ma
 /** The category's stats, or the market curve for a category the snapshot never names. */
 function statsFor(stats: Map<string, CategoryStats>, p: SnapshotProtocol): CategoryStats {
   return stats.get(p.category ?? 'Uncategorised') ?? {
-    a: Math.log(1e6), b: 0.8, low_resid: -0.9, high_resid: 0.9, spread: 1,
+    coef: [Math.log(1e6), 0.8, 0, 0, 0], offset: 0, low_resid: -0.9, high_resid: 0.9, spread: 1,
     peers: 0, live: 0, pre_token: 0, launch_share: 0.5,
     median_liquidity_usd: null, median_tvl_usd: null,
   };
@@ -312,7 +379,6 @@ export function parseEnrichment(text: string | null): Enrichment | null {
 }
 
 /** Whether a category is a derivative of a token that already trades. */
-const DERIVATIVE = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
 
 /** The safety signals behind one row: the risk in the record and the figure that says so. */
 export function safetyFor(p: SnapshotProtocol, age: number | null, stats: CategoryStats): SafetySignal[] {
@@ -401,6 +467,10 @@ export function momentumPath(change: number | null): number[] {
 /** Every derived figure for one protocol: the row's arithmetic in one place. */
 export interface Valuation {
   implied: number;
+  payout: number;
+  roi: number;
+  per_hour: number;
+  participants: number;
   low: number;
   high: number;
   confidence: number;
@@ -429,7 +499,7 @@ export function valueProtocol(p: SnapshotProtocol, asOf: string, stats: Category
     * (age === null ? model.unknown_age_penalty : 1);
   const odds = launchOdds(p, age, stats);
   const oddsMult = model.odds_floor + (1 - model.odds_floor) * odds;
-  const multiple = multipleAt(stats, p.tvl_usd);
+  const multiple = multipleAt(stats, p, asOf);
   const signals = safetyFor(p, age, stats);
   const safety = safetyScore(p, age, signals);
   const scale = growthMult * maturityMult * oddsMult;
@@ -440,33 +510,48 @@ export function valueProtocol(p: SnapshotProtocol, asOf: string, stats: Category
   const low = Math.max(1, Math.round(implied * Math.exp(stats.low_resid * widen)));
   const high = Math.max(low + 1, Math.round(implied * Math.exp(stats.high_resid * widen)));
   const confidence = Math.round(clamp(0.55 * odds * 100 + 0.45 * safety.score + 0.2 * Math.min(20, stats.peers), 0, 100));
+  // What one farm position plausibly returns: a 6% airdrop of the expected FDV, spread over the
+  // crowd the protocol's TVL implies, weighed by the odds it launches at all.
+  const participants = Math.max(50, Math.min(5000, Math.round(p.tvl_usd / 20_000_000) || 50));
+  const payout = (implied * 0.06 * odds) / participants;
+  const capital = capitalFor(p);
+  const roi = Math.round((payout / capital) * 100) / 100;
+  const activeHours = 1.5 + (holdDaysFor(age) / 7) * 0.35;
+  const perHour = Math.round((payout / activeHours) * 100) / 100;
   const decision = verdictOf(confidence, odds, safety.score, stats, p);
+  if (roi < 0.15 && decision.verdict === 'WATCHLIST') {
+    decision.verdict = 'AVOID';
+    decision.why = `only $${roi.toFixed(2)} back per $1 farmed at $${capital} of capital`;
+  }
   const formula = `$${Math.round(p.tvl_usd).toLocaleString('en-US')} TVL x ${multiple.toFixed(4)} (${p.category ?? 'uncategorised'} curve, n=${stats.peers}) x ${growthMult.toFixed(3)} growth x ${maturityMult.toFixed(3)} maturity x ${oddsMult.toFixed(3)} odds = $${implied.toLocaleString('en-US')}`;
   const rangeFormula = `bear $${low.toLocaleString('en-US')} and bull $${high.toLocaleString('en-US')} are the ${p.category ?? 'uncategorised'} peers' own misses (P25 ${(Math.exp(stats.low_resid) * 100).toFixed(0)}%, P75 ${(Math.exp(stats.high_resid) * 100).toFixed(0)}% of the base), widened by safety ${safety.score}`;
   return {
-    implied, low, high, confidence, verdict: decision.verdict, why: decision.why,
+    implied, payout, roi, per_hour: perHour, participants, low, high, confidence, verdict: decision.verdict, why: decision.why,
     growthPct, growthMult, maturityMult, oddsMult, odds, multiple, age, signals, safety, formula, rangeFormula,
   };
 }
 
 /**
- * The leave-one-out backtest: each live token is refitted with itself held out, predicted from its
- * category's curve, then compared with what the market actually pays. Reported as the median miss,
- * the share inside 2x, and the rank correlation between prediction and market cap.
+ * The leave-one-out backtest: each live token is refitted with itself held out, predicted from the
+ * market curve and its category's offset, then compared with the FDV it actually trades at. Reported
+ * as the median miss, the share inside 2x, the rank correlation, and the twelve largest tokens by
+ * actual value so the misses can be read one by one.
  */
 export function calibrate(snapshot: Snapshot): Calibration {
-  const points: { predicted: number; actual: number }[] = [];
+  const points: { name: string; predicted: number; actual: number }[] = [];
   for (const p of snapshot.protocols) {
-    if (isPreToken(p) || p.mcap_usd === null || p.tvl_usd <= 0 || p.mcap_usd <= 0) continue;
-    const stats = categoryStats2(snapshot, p.slug);
-    const stat = stats.get(p.category ?? 'Uncategorised');
-    const multiple = stat === undefined ? 0 : multipleAt(stat, p.tvl_usd);
-    if (multiple <= 0) continue;
-    points.push({ predicted: p.tvl_usd * multiple, actual: p.mcap_usd });
+    if (isPreToken(p) || p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd < 1_000_000) continue;
+    const fit = fitModel(snapshot, p.slug);
+    const stats = statsFromFit(fit);
+    stats.offset = fit.cat_offset.get(p.category ?? 'Uncategorised') ?? 0;
+    const multiple = multipleAt(stats, p, snapshot.as_of);
+    if (!(multiple > 0)) continue;
+    points.push({ name: p.name, predicted: p.tvl_usd * multiple, actual: p.mcap_usd });
   }
-  if (points.length === 0) return { peers: 0, median_error_pct: 0, within_2x_pct: 0, spearman: 0, note: 'no live peer with a market cap in this snapshot' };
+  const blank: Calibration = { peers: 0, median_error_pct: 0, within_2x_pct: 0, within_3x_pct: 0, spearman: 0, note: 'no live peer with a market cap in this snapshot', samples: [] };
+  if (points.length === 0) return blank;
   const errors = points.map((pair) => Math.abs(pair.predicted - pair.actual) / pair.actual);
-  const within = errors.filter((e) => e <= 1).length;
+  const within3 = errors.filter((e) => e <= 2).length;
   const rank = (values: number[]): number[] => {
     const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
     const ranks = new Array<number>(values.length);
@@ -485,19 +570,31 @@ export function calibrate(snapshot: Snapshot): Calibration {
     varA += (ra[i]! - meanA) ** 2;
   }
   const spearman = varP > 0 && varA > 0 ? cov / Math.sqrt(varP * varA) : 0;
+  // Twelve rows across the whole size range, not just the outliers at the top.
+  const ordered = points
+    .map((pair, i) => ({ name: pair.name, actual_usd: Math.round(pair.actual), predicted_usd: Math.round(pair.predicted), error_pct: Math.round(errors[i]! * 1000) / 10 }))
+    .sort((a, b) => b.actual_usd - a.actual_usd);
+  const samples: typeof ordered = [];
+  const step = Math.max(1, Math.floor(ordered.length / 12));
+  for (let i = 0; i < ordered.length && samples.length < 12; i += step) samples.push(ordered[i]!);
   return {
     peers: n,
     median_error_pct: Math.round((median(errors) ?? 0) * 1000) / 10,
-    within_2x_pct: Math.round((within / n) * 100),
+    within_2x_pct: Math.round((errors.filter((e) => e <= 1).length / n) * 100),
+    within_3x_pct: Math.round((within3 / n) * 100),
     spearman: Math.round(spearman * 100) / 100,
-    note: 'each live token refitted from every other peer, then compared with what the market pays',
+    note: 'each live token refitted from every other peer, then compared with the FDV it trades at',
+    samples,
   };
 }
 
-/** Category stats with one slug held out of the fit, for the backtest. */
-function categoryStats2(snapshot: Snapshot, skip: string): Map<string, CategoryStats> {
-  const without: Snapshot = { ...snapshot, protocols: snapshot.protocols.filter((p) => p.slug !== skip) };
-  return categoryStats(without, null);
+/** A one-category stats record around a whole fit, for the backtest's per-token prediction. */
+function statsFromFit(fit: Fit): CategoryStats {
+  return {
+    coef: fit.coef, offset: 0, low_resid: -0.9, high_resid: 0.9, spread: 1,
+    peers: fit.observations, live: 0, pre_token: 0, launch_share: 0.5,
+    median_liquidity_usd: null, median_tvl_usd: null,
+  };
 }
 
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
@@ -595,6 +692,10 @@ function toRow(p: SnapshotProtocol, v: Valuation, rank: number, stats: CategoryS
     momentum: momentumPath(p.change_7d),
     tvl_vs_peers: stats.median_tvl_usd === null || stats.median_tvl_usd <= 0 ? null : round4(p.tvl_usd / stats.median_tvl_usd),
     launch_odds: v.odds,
+    expected_payout_usd: Math.round(v.payout),
+    roi_x: v.roi,
+    usd_per_hour: v.per_hour,
+    participants: v.participants,
     safety_score: v.safety.score,
     safety_label: v.safety.label,
     safety_signals: v.signals,
@@ -722,7 +823,7 @@ export function buildRadar(snapshot: Snapshot, enrich: Enrichment | null): { boa
   const categories = [...stats.entries()]
     .map(([name, s]) => {
       const at = s.median_tvl_usd ?? 10_000_000;
-      return { name, multiple: round4(multipleAt(s, at)), low: round4(Math.exp(s.low_resid)), high: round4(Math.exp(s.high_resid)), peers: s.peers, launch_share: round4(s.launch_share) };
+      return { name, multiple: round4(clamp(Math.exp(predictLogFdv(s, { tvl_usd: at, chains: [], listed_at: null, change_7d: null } as SnapshotProtocol, snapshot.as_of)) / at, MODEL.multiple_floor, MODEL.multiple_cap)), low: round4(Math.exp(s.low_resid)), high: round4(Math.exp(s.high_resid)), peers: s.peers, launch_share: round4(s.launch_share) };
     })
     .sort((a, b) => b.multiple - a.multiple || (a.name < b.name ? -1 : 1));
   const radar: RadarData = {

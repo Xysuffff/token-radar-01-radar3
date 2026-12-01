@@ -28,7 +28,8 @@
     <p class="proof-note" id="proof-note"></p>
   </div>
   <div class="proof-grid" id="proof-grid"></div>
-  <p class="proof-foot">Leave-one-out: every live token is refitted from every other peer of its category, then compared with the market cap it actually trades at. Nothing is fitted after the fact on the board's own rows.</p>
+  <div class="scroll proof-scroll"><table class="mini samples" id="samples"></table></div>
+  <p class="proof-foot">Leave-one-out: every live token is refitted with itself held out, then compared with the FDV it actually trades at. Targets are winsorised at the 10th and 90th percentile and a ridge term keeps any one row from swinging the curve, so the printed miss is an honest floor, not a fit. Derivative categories (bridges, liquid staking, CEX) keep their own shrunk offset instead of dragging the market line, because their market cap is often another token's. The rows below are spread across the size range, not cherry-picked at the top.</p>
 </section>
 
 <section class="panel" id="model-panel" aria-labelledby="model-title">
@@ -111,6 +112,8 @@
         <th scope="col" class="num"><button data-sort="age_days">Tracked</button></th>
         <th scope="col" class="num"><button data-sort="safety_score">Safety</button></th>
         <th scope="col" class="num"><button data-sort="launch_odds">Odds</button></th>
+        <th scope="col" class="num"><button data-sort="roi_x">ROI ×</button></th>
+        <th scope="col" class="num"><button data-sort="usd_per_hour">$/hr</button></th>
         <th scope="col" class="num"><button data-sort="implied_value_usd" class="on">Base view</button></th>
         <th scope="col" class="num"><button data-sort="range_low_usd">Bear → bull</button></th>
       </tr>

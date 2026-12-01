@@ -60,6 +60,7 @@
   $('proof-note').textContent = cal.peers + ' live tokens, refitted with each one held out';
   [['Median miss', cal.median_error_pct.toFixed(1) + '%', cal.median_error_pct > 120 ? 'warn' : ''],
    ['Within 2x of actual', cal.within_2x_pct + '%', cal.within_2x_pct < 45 ? 'warn' : ''],
+   ['Within 3x of actual', cal.within_3x_pct + '%', ''],
    ['Rank correlation', cal.spearman.toFixed(2), cal.spearman < 0.3 ? 'warn' : ''],
    ['Peers calibrated', String(cal.peers), '']
   ].forEach(function (m) {
@@ -67,6 +68,25 @@
     box.appendChild(el('b', null, m[1]));
     box.appendChild(el('span', null, m[0]));
     $('proof-grid').appendChild(box);
+  });
+
+  var samples = $('samples');
+  var head = el('tr');
+  ['Live token', 'Actual FDV', 'Predicted', 'Miss'].forEach(function (h) {
+    var th = el('th', null, h);
+    if (h !== 'Live token') th.className = 'num';
+    head.appendChild(th);
+  });
+  samples.appendChild(head);
+  (cal.samples || []).forEach(function (s) {
+    var tr = el('tr');
+    tr.appendChild(el('th', null, s.name));
+    tr.appendChild(el('td', null, fmtUsd(s.actual_usd)));
+    tr.appendChild(el('td', null, fmtUsd(s.predicted_usd)));
+    var miss = el('td', null, s.error_pct.toFixed(1) + '%');
+    miss.style.color = s.error_pct > 100 ? 'var(--red)' : s.error_pct > 60 ? 'var(--amber)' : 'var(--teal)';
+    tr.appendChild(miss);
+    samples.appendChild(tr);
   });
 
   // ---- model panel ------------------------------------------------------------
@@ -288,6 +308,10 @@
       bar.appendChild(fill);
       odds.appendChild(bar);
       tr.appendChild(odds);
+      var roi = el('td', 'num');
+      roi.appendChild(el('span', r.roi_x >= 2 ? 'pill Mid' : 'odds', '×' + r.roi_x.toFixed(1)));
+      tr.appendChild(roi);
+      tr.appendChild(el('td', 'num odds', '$' + r.usd_per_hour.toFixed(0)));
       tr.appendChild(el('td', 'num base', fmtUsd(r.implied_value_usd)));
       var range = el('td', 'num span');
       range.textContent = fmtUsd(r.range_low_usd) + ' → ' + fmtUsd(r.range_high_usd);
@@ -331,6 +355,14 @@
     var head = section('Verdict — ' + r.verdict);
     head.appendChild(el('p', 'formula', r.verdict_why));
     panel.appendChild(head);
+
+    var pay = section('Farm payback');
+    pay.appendChild(el('p', 'formula',
+      'At a 6% airdrop of the expected FDV, spread over about ' + r.participants + ' participants the protocol\'s TVL implies: $' +
+      r.expected_payout_usd.toLocaleString('en-US') + ' per position, ×' + r.roi_x.toFixed(2) + ' on the capital it asks for, about $' +
+      r.usd_per_hour.toFixed(2) + ' an hour of work.'));
+    pay.appendChild(el('p', 'note', 'Assumption, not a promise: the cut and the crowd size are computed from this snapshot, and a failed launch pays nothing.'));
+    panel.appendChild(pay);
 
     var val = section('Base view and range');
     val.appendChild(el('p', 'formula', r.model.formula));
