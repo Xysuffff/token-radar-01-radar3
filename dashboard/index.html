@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pre-launch Radar — implied value of protocols without a token</title>
+<title>Pre-launch Radar — implied value, ranges and verdicts for protocols without a token</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Pre-launch Radar</h1>
-      <p class="sub">Protocols that record no token, priced from their own TVL, growth and age, with what farming each one would cost.</p>
+      <p class="sub">Protocols that record no token, priced from their own TVL, growth and age, with a bear-to-bull range, a verdict and what farming each one costs.</p>
     </div>
   </div>
   <dl class="provenance" id="provenance"></dl>
@@ -22,18 +22,28 @@
 
 <section class="strip" id="strip" aria-label="Field summary"></section>
 
+<section class="proof" aria-labelledby="proof-title">
+  <div class="proof-head">
+    <h2 id="proof-title">The model, backtested on the snapshot's own live tokens</h2>
+    <p class="proof-note" id="proof-note"></p>
+  </div>
+  <div class="proof-grid" id="proof-grid"></div>
+  <p class="proof-foot">Leave-one-out: every live token is refitted from every other peer of its category, then compared with the market cap it actually trades at. Nothing is fitted after the fact on the board's own rows.</p>
+</section>
+
 <section class="panel" id="model-panel" aria-labelledby="model-title">
   <button class="panel-toggle" id="model-toggle" aria-expanded="false" aria-controls="model-body">
-    <span id="model-title">The model, in full — press to open</span>
+    <span id="model-title">Formula, constants and category curves — press to open</span>
     <span class="chev" aria-hidden="true">+</span>
   </button>
   <div id="model-body" hidden>
     <p class="lede">
-      Every row is <code>implied = TVL × category multiple × growth × maturity × odds</code>. The category
-      multiple is the median market-cap-to-TVL of that category's <em>live-token</em> peers in this snapshot,
-      shrunk toward the market-wide median where a category has few peers. Growth is the seven-day TVL change,
-      damped and clamped. Maturity rises with the days a protocol has been tracked. Odds fall out of the
-      category's pre-token share, its chain spread and its age. No name is special-cased.
+      Every row is <code>implied = TVL × fitted multiple(TVL) × growth × maturity × odds</code>. The multiple is a
+      log-log market-cap curve fitted on that category's <em>live-token</em> peers, so a category of very large
+      protocols prices smaller than TVL — the size effect the market already shows. Bear and bull are the
+      category's own residual quartiles, widened as the record gets fragile. Growth is the seven-day TVL change,
+      damped and clamped; maturity rises with the days a protocol has been tracked; odds fall out of the category's
+      pre-token share, its chain spread and its age. No name is special-cased.
     </p>
     <div class="model-grid">
       <div>
@@ -41,7 +51,7 @@
         <table class="mini" id="constants"></table>
       </div>
       <div>
-        <h3>Category multiples, measured</h3>
+        <h3>Category curves (multiple at their median TVL)</h3>
         <div class="scroll"><table class="mini" id="categories"></table></div>
       </div>
       <div>
@@ -71,30 +81,38 @@
     <span>Chain</span>
     <select id="chain"><option value="">All</option></select>
   </label>
+  <label class="field">
+    <span>Verdict</span>
+    <select id="verdict"><option value="">All</option></select>
+  </label>
   <label class="field range">
     <span>Safety floor</span>
     <input id="safety" type="range" min="0" max="100" step="5" value="0">
     <output id="safety-out">any</output>
   </label>
+  <button class="ghost" id="export-json">Export JSON</button>
+  <button class="ghost" id="export-csv">Export CSV</button>
   <button class="ghost" id="reset">Reset</button>
   <p class="count" id="count" role="status"></p>
 </section>
 
 <main id="board" tabindex="-1">
   <table class="board" id="table">
-    <caption class="sr">Ranked pre-token protocols by implied value</caption>
+    <caption class="sr">Ranked pre-token protocols by implied value, with a bear-to-bull range and a verdict</caption>
     <thead>
       <tr>
         <th scope="col" class="num"><button data-sort="rank">#</button></th>
         <th scope="col"><button data-sort="name">Protocol</button></th>
+        <th scope="col"><button data-sort="verdict">Verdict</button></th>
         <th scope="col"><button data-sort="category">Category</button></th>
-        <th scope="col"><button data-sort="chains">Chains</button></th>
         <th scope="col" class="num"><button data-sort="tvl_usd">TVL</button></th>
-        <th scope="col" class="num"><button data-sort="change_7d">7d</button></th>
+        <th scope="col" class="num"><button data-sort="tvl_vs_peers">vs peers</button></th>
+        <th scope="col"><button data-sort="change_7d">7d</button></th>
         <th scope="col" class="num"><button data-sort="age_days">Tracked</button></th>
         <th scope="col" class="num"><button data-sort="safety_score">Safety</button></th>
         <th scope="col" class="num"><button data-sort="launch_odds">Odds</button></th>
-        <th scope="col" class="num"><button data-sort="implied_value_usd" class="on">Implied value</button></th>
+        <th scope="col" class="num"><button data-sort="implied_value_usd" class="on">Base view</button></th>
+        <th scope="col" class="num"><button data-sort="range_low_usd">Bear → bull</button></th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
@@ -115,7 +133,7 @@
 </aside>
 
 <footer class="foot">
-  <p>Built for make.fun's token launch radar bounty. An implied value is this dashboard's own claim, never make.fun's, and never a promise that a token is issued.</p>
+  <p>Built for make.fun's token launch radar bounty. An implied value is this dashboard's own claim, never make.fun's, and never a promise that a token is issued. The backtest measures the model against tokens that already trade, not against the futures of the rows.</p>
 </footer>
 
 <script src="../data.js"></script>
