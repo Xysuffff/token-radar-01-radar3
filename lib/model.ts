@@ -435,7 +435,8 @@ export function valueProtocol(p: SnapshotProtocol, asOf: string, stats: Category
   const scale = growthMult * maturityMult * oddsMult;
   const implied = Math.max(1, Math.round(p.tvl_usd * multiple * scale));
   // The range is the category's own residual quartiles, widened further as the record gets fragile.
-  const widen = 1 + (100 - safety.score) / 250;
+  // Residual quartiles are wide on purpose-built curves; damp them so the band stays readable.
+  const widen = (1 + (100 - safety.score) / 250) * 0.55;
   const low = Math.max(1, Math.round(implied * Math.exp(stats.low_resid * widen)));
   const high = Math.max(low + 1, Math.round(implied * Math.exp(stats.high_resid * widen)));
   const confidence = Math.round(clamp(0.55 * odds * 100 + 0.45 * safety.score + 0.2 * Math.min(20, stats.peers), 0, 100));
